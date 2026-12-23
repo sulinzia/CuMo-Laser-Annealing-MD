@@ -1,0 +1,90 @@
+#模型基本设置
+units                       metal
+boundary                    p p p
+atom_style                  atomic
+neighbor                    2 bin
+neigh_modify                every 1 delay 0 check yes
+timestep                    0.001
+
+#读取模型 
+read_restart                restart.equil
+
+#原子摩尔质量
+mass                        1 89.96  #Mo
+mass                        2 63.54  #Cu
+
+#力场参数设置
+pair_style                  meam
+pair_coeff                  * * library.meam Cu Mo CuMo.meam Mo Cu 
+
+
+#固定边界层
+velocity                    boundary set 0 0 0
+fix                         1 boundary setforce 0 0 0
+
+#nve弛豫
+dump                        1 all atom 500 nve.xyz
+fix                         2 all nve
+run                         2000
+undump 1
+reset_timestep              0
+
+#温度云图计算
+compute                     1 all ave/sphere/atom
+dump                        1 all custom 1000 laser_heat.xyz  id  type x y z c_1[2]
+
+# ========== 第一阶段加热 (0-75ps, Y=75) ==========
+
+# 移动激光设置，初始位置为75，移动速度为4埃米/ps
+variable                    dx equal 50+step*dt*4
+
+region                      hot1 sphere v_dx 75 52 25 units box
+group                       melt_pool1 region hot1
+
+#温度-时间数据输出设置 
+variable                    t equal temp
+variable                    time equal step*dt
+fix                         temp_log melt_pool1 ave/time 10 10 100 v_time v_t file laser_heat1.txt
+
+fix                         3 substrate langevin 500 500 0.1 21564   
+fix	                        4 piece heat 1 100 region hot1
+run                         75000
+
+unfix                       temp_log          
+unfix                       4
+
+# ========== 第二阶段加热 (75-150ps, Y=126) ==========
+
+# 移动激光设置，初始位置为75，移动速度为4埃米/ps
+variable            dx equal 350-(step-75000)*dt*4
+
+region              hot2 sphere v_dx 126 52 25 units box
+group               melt_pool2 region hot2
+
+#温度-时间数据输出设置 
+variable                    t equal temp
+variable                    time equal step*dt
+fix                         temp_log melt_pool2 ave/time 10 10 100 v_time v_t file laser_heat2.txt
+
+fix	                        4 piece heat 1 100 region hot2
+run                         75000
+
+
+unfix       3
+unfix       4
+unfix       temp_log
+
+write_restart restart.laser
+
+# ============第三阶段 冷却==============================
+
+#温度-时间数据输出设置 
+variable t equal temp
+variable time equal step*dt
+fix temp_log all ave/time 10 10 100 v_time v_t file laser_cool.txt
+
+#关闭激光进行冷却  34 K/ps
+fix langevin_cool piece langevin 300 300 0.1 12345   
+run 50000
+
+write_restart restart.laser-cool

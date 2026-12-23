@@ -1,0 +1,77 @@
+#模型基本设置
+units metal
+boundary p p p
+atom_style atomic
+neighbor 2 bin
+neigh_modify every 1 delay 0 check yes
+timestep 0.001
+
+#读取模型 
+read_restart restart.mo
+
+#建模
+lattice fcc 3.61
+region box block 0 111 0 56 0 30
+
+#region box block 0 400 0 180.5 0 xx units box
+
+#分层
+region boundary block INF INF INF INF 0 5 units box
+create_atoms 1 region boundary
+group boundary region boundary
+
+region substrate block INF INF INF INF 5 25 units box
+create_atoms 1 region substrate
+group substrate region substrate
+
+#设置Cu球
+region s7 sphere 125 75 52 25 units box
+create_atoms 1 region s7
+
+region s8 sphere 225 75 52 25 units box
+create_atoms 1 region s8
+
+region s9 sphere 325 75 52 25 units box
+create_atoms 1 region s9
+
+region s10 sphere 75 126 52 25 units box
+create_atoms 1 region s10
+
+region s11 sphere 175 126 52 25 units box
+create_atoms 1 region s11
+
+region s12 sphere 275 126 52 25 units box
+create_atoms 1 region s12
+
+group piece subtract all boundary
+
+
+#原子摩尔质量
+mass                1 63.54  #Cu
+mass                2 89.96  #Mo
+
+#力场参数设置
+pair_style          meam
+pair_coeff          * * library.meam Cu Mo CuMo.meam Cu Mo
+
+write_data mx.cumo.data
+
+#能量最小化
+thermo                    100
+thermo_style              custom step press pe temp ke
+dump                      1 all custom 1000 nvt.xyz id type x y z
+min_style cg
+minimize                  1e-15 1e-15 5000 5000
+undump                    1
+reset_timestep            0
+
+#温度初始化
+velocity            all create 300 90900
+
+#弛豫
+dump                1 all atom 1000 nvt1.xyz
+fix                 2 all nvt temp 300 300 0.1
+run                 5000
+
+write_restart restart.equil
+

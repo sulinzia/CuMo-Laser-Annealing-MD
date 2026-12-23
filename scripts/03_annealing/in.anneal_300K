@@ -1,0 +1,152 @@
+#模型基本设置
+units metal
+boundary s p p
+atom_style atomic
+neighbor 2 bin
+neigh_modify every 1 delay 0 check yes
+timestep 0.001
+
+
+#读取模型 
+read_restart                restart.laser-cool
+reset_timestep              0
+
+change_box all boundary p p p
+#分层
+region              bottom block INF INF INF INF INF 2
+group               bottom region bottom
+group               piece subtract all bottom
+
+#重新分边界
+region left block INF 75 INF INF INF INF units box
+group  left region left
+
+region right block 325 INF INF INF INF INF units box
+group  right region right
+
+group  fixed union left right
+group  mobile subtract all fixed
+
+
+#原子摩尔质量
+mass                        1 95.94  #Mo
+mass                        2 63.54  #Cu
+
+#力场参数设置
+pair_style                  meam
+pair_coeff                  * * library.meam Cu Mo CuMo.meam Mo Cu
+
+# 定义温度计算对象
+compute         new_temp all temp
+#定义输出信息
+thermo      100
+thermo_style    custom step temp
+thermo_modify   temp new_temp
+
+#Mo分组Q1
+region s1 sphere 75 75 52 25 units box
+
+region s2 sphere 175 75 52 25 units box
+
+region s3 sphere 275 75 52 25 units box
+
+region s4 sphere 125 126 52 25 units box
+
+region s5 sphere 225 126 52 25 units box
+
+region s6 sphere 325 126 52 25 units box
+
+
+group g1 region s1
+group g2 region s2
+group g3 region s3
+group g4 region s4
+group g5 region s5
+group g6 region s6
+
+group Q1 union g1 g2 g3 g4 g5 g6
+
+#均方位移扩散系数
+compute 3 Q1 msd com yes
+variable msdx_mo equal c_3[1]
+variable msdy_mo equal c_3[2]
+variable msdz_mo equal c_3[3]
+variable msd_mo  equal c_3[4]
+variable istep equal step
+variable stage_id equal 0
+fix msd_mo all print 1 "${istep} ${stage_id} c_new_temp ${msdx_mo} ${msdy_mo} ${msdz_mo} ${msd_mo}" screen no file msdMo.dat
+
+
+#Cu分组Q2
+region s7 sphere 125 75 52 25 units box
+
+region s8 sphere 225 75 52 25 units box
+
+region s9 sphere 325 75 52 25 units box
+
+region s10 sphere 75 126 52 25 units box
+
+region s11 sphere 175 126 52 25 units box
+
+region s12 sphere 275 126 52 25 units box
+
+
+group g7 region s7
+group g8 region s8
+group g9 region s9
+group g10 region s10
+group g11 region s11
+group g12 region s12
+
+group Q2 union g7 g8 g9 g10 g11 g12
+
+#均方位移扩散系数
+compute 4 Q2 msd com yes
+variable msdx_cu equal c_4[1]
+variable msdy_cu equal c_4[2]
+variable msdz_cu equal c_4[3]
+variable msd_cu  equal c_4[4]
+variable istep equal step
+fix msd_cu all print 1 "${istep} ${stage_id} c_new_temp ${msdx_cu} ${msdy_cu} ${msdz_cu} ${msd_cu}" screen no file msdCu.dat
+
+
+#============================300 K等温三阶段弛豫====================================
+
+#第一阶段：300 K初始等温弛豫
+variable    stage_id equal 1
+dump        1 all custom 10000 npt1.xyz id type x y z
+velocity    piece create 300 88989
+fix         01 bottom setforce 0 0 0
+fix         1 piece npt temp 300 300 0.1 iso 0 0 1
+fix_modify  1 temp new_temp
+thermo      100
+thermo_style custom step temp press vol lx ly lz
+run         50000
+undump      1
+unfix       1
+
+
+#第二阶段：300 K等温平衡
+variable    stage_id equal 2
+fix         npt_anneal all npt temp 300 300 0.1 iso 0 0 0.1
+fix_modify  npt_anneal temp new_temp
+thermo_style custom step temp press vol lx ly lz
+dump        npt all custom 1000 npt2.xyz id type x y z
+run         200000
+unfix       npt_anneal
+undump      npt
+
+
+#第三阶段：300 K等温统计
+variable    stage_id equal 3
+fix         npt_cool all npt temp 300 300 0.1 iso 0 0 0.1
+fix_modify  npt_cool temp new_temp
+thermo_style custom step temp press vol lx ly lz
+dump        npt all custom 1000 npt3.xyz id type x y z
+thermo      1000
+run         50000
+unfix       npt_cool
+undump      npt
+
+
+write_restart npt.restart

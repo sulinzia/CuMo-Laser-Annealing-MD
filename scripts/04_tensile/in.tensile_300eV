@@ -1,0 +1,85 @@
+#模型基本设置
+units metal
+boundary s p p
+atom_style atomic
+neighbor 2 bin
+neigh_modify every 1 delay 0 check yes
+timestep 0.001
+
+
+#读取模型 
+read_restart                restart.laser-cool
+
+#重新分边界
+region left block INF 75 INF INF INF INF units box
+group  left region left
+
+region right block 325 INF INF INF INF INF units box
+group  right region right
+
+group  fixed union left right
+group  mobile subtract all fixed
+
+
+#原子摩尔质量
+mass                        1 95.94  #Mo
+mass                        2 63.54  #Cu
+
+#力场参数设置
+pair_style                  meam
+pair_coeff                  * * library.meam Cu Mo CuMo.meam Mo Cu
+
+#============================NPT弛豫====================================
+reset_timestep 0
+fix npt_relax all npt temp 300 300 0.1 aniso 0 0 0.1
+thermo_style custom step temp press vol lx ly lz
+dump npt all custom 1000 npt.xyz id type x y z
+thermo 1000
+run 20000
+unfix npt_relax
+undump npt
+reset_timestep 0
+write_restart npt.restart
+
+change_box all boundary s p p
+
+#固定边界层
+velocity                    left set 0 0 0 units box
+velocity                    right set 0 0 0 units box
+fix                         1 fixed setforce 0.0 0.0 0.0
+
+
+#NVT弛豫
+fix nvt_relax all nvt temp 300 300 0.1 
+thermo_style custom step temp press vol lx ly lz
+dump nvt all custom 1000 nvt.xyz id type x y z
+thermo 1000
+run 20000
+unfix nvt_relax
+undump nvt
+reset_timestep 0
+write_restart nvt.restart
+
+#固定边界层
+velocity                    left set 0 0 0 units box
+fix                         1 fixed setforce 0.0 0.0 0.0
+
+#===========================应力========================================
+variable px equal -pxx/10000
+
+#===========================应变========================================
+variable l_x equal lx-150
+variable lx0 equal ${l_x}
+variable strain equal (lx-150-v_lx0)/v_lx0
+
+
+#设置mobile部分的速度
+velocity                    right set 1.0 0.0 0.0 units box
+velocity                    mobile ramp vx 0.0 1.0 x 75 325 sum yes units box
+
+#在nvt下设置拉伸
+fix 2 all nvt temp 300.0 300.0 0.01
+dump 1 all atom 500 algp.lammpstrj 
+fix 3 all print 100 "${strain} ${px} " file stress.txt  screen no #保存应力-应变数据
+run 70000
+
